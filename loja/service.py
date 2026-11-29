@@ -83,7 +83,7 @@ class LojaService:
 
         with self._repository.lock:
             produto = self._obter_produto_existente(codigo_valido)
-            produto.estoque += qtd_valida
+            produto.estoque = produto.estoque + qtd_valida
             return self._copiar_produto(produto)
 
     def saida_estoque(self, codigo: Any, quantidade: Any) -> Produto:
