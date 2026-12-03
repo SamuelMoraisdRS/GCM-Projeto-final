@@ -1,0 +1,65 @@
+name: Release Candidate Validation
+
+on:
+  push:
+    tags:
+      - "rc-*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-rc:
+    name: Validar Release Candidate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # baixa todo o histórico de commits e referências remotas
+
+      - name: Validar formato da tag e branch release/**
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: | # flag -z retorna true se saída do comando for vazia
+          if [[ ! "${TAG_NAME}" =~ ^rc-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '${TAG_NAME}' fora do padrão esperado (rc-X.Y.Z)."
+            exit 1
+          fi
+
+          if [[ -z "$(git branch -r --list --contains HEAD 'origin/release/*')" ]]; then
+            echo "::error::O commit da tag '${TAG_NAME}' não pertence a nenhuma branch release/**."
+            exit 1
+          fi
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências
+        id: install-deps
+        run: python -m pip install -r requirements.txt
+
+      - name: Executar análise estática (Ruff)
+        continue-on-error: true
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: | # pipefail faz com que saída mostre a última saída a dar erro no pipeline (caso haja erro)
+          set -o pipefail
+          python -m ruff check . 2>&1 | tee "quality-${TAG_NAME}.txt"
+          
+      - name: Compilar
+        run: python -m compileall -q .
+
+      - name: Executar testes unitários
+        run: python -m pytest -q
+
+      - name: Publicar artefato de qualidade
+        if: ${{ !cancelled() && steps.install-deps.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-${{ github.ref_name }}.txt
+          path: quality-${{ github.ref_name }}.txt
+          if-no-files-found: error
