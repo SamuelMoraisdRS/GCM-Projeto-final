@@ -17,5 +17,5 @@ class ProdutoJaExisteError(LojaError):
     """Lançada ao tentar cadastrar um produto com código já existente."""
 
 
-class EstoqueInsuficienteError(DadosInvalidosError):
+class EstoqueInsuficienteError(LojaError):
     """Lançada quando não há estoque suficiente para a operação solicitada."""

@@ -2,6 +2,7 @@ import pytest
 
 from loja.exceptions import (
     DadosInvalidosError,
+    EstoqueInsuficienteError,
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
@@ -85,15 +86,19 @@ def test_saida_rejeita_produto_inexistente(service: LojaService) -> None:
         service.saida_estoque(999, 1)
 
 
-# def test_saida_maior_que_estoque_resulta_em_negativo(
-#     service: LojaService,
-# ) -> None:
-#     service.cadastrar_produto(123, 12.50)
-#     service.entrada_estoque(123, 5)
+def test_saida_maior_que_estoque_rejeita_estoque_negativo(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(123, 12.50)
+    service.entrada_estoque(123, 5)
 
-#     produto = service.saida_estoque(123, 8)
+    with pytest.raises(
+        EstoqueInsuficienteError,
+        match=r"^Estoque insuficiente para o produto 123$",
+    ):
+        service.saida_estoque(123, 8)
 
-#     assert produto.estoque == -3
+    assert service.consultar_estoque(123) == 5
 
 
 def test_venda_baixa_itens_e_calcula_total(service: LojaService) -> None:
@@ -132,3 +137,46 @@ def test_venda_com_produto_inexistente(
 
     assert service.consultar_estoque(123) == 10
     assert service.consultar_estoque(456) == 10
+
+
+def test_venda_com_estoque_insuficiente_nao_altera_estoque(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(123, 10.00)
+    service.cadastrar_produto(456, 2.50)
+    service.entrada_estoque(123, 10)
+    service.entrada_estoque(456, 3)
+
+    with pytest.raises(
+        EstoqueInsuficienteError,
+        match=r"^Estoque insuficiente para o produto 456$",
+    ):
+        service.realizar_venda(
+            [
+                {"codigo": 123, "quantidade": 2},
+                {"codigo": 456, "quantidade": 5},
+            ]
+        )
+
+    assert service.consultar_estoque(123) == 10
+    assert service.consultar_estoque(456) == 3
+
+
+def test_venda_itens_repetidos_com_estoque_insuficiente_nao_altera_estoque(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(123, 10.00)
+    service.entrada_estoque(123, 3)
+
+    with pytest.raises(
+        EstoqueInsuficienteError,
+        match=r"^Estoque insuficiente para o produto 123$",
+    ):
+        service.realizar_venda(
+            [
+                {"codigo": 123, "quantidade": 2},
+                {"codigo": 123, "quantidade": 2},
+            ]
+        )
+
+    assert service.consultar_estoque(123) == 3

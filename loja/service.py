@@ -95,7 +95,7 @@ class LojaService:
             produto = self._obter_produto_existente(codigo_valido)
             if qtd_valida > produto.estoque:
                 raise EstoqueInsuficienteError(
-                    f"Estoque insuficiente para o produto {codigo_valido}."
+                    f"Estoque insuficiente para o produto {codigo_valido}"
                 )
             produto.estoque -= qtd_valida
             return self._copiar_produto(produto)
@@ -130,7 +130,7 @@ class LojaService:
             for codigo_item, qtd_total in demanda_por_codigo.items():
                 if qtd_total > produtos[codigo_item].estoque:
                     raise EstoqueInsuficienteError(
-                        f"Estoque insuficiente para o produto {codigo_item}."
+                        f"Estoque insuficiente para o produto {codigo_item}"
                     )
 
             total_venda = Decimal("0")
