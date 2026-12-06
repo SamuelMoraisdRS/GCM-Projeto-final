@@ -10,7 +10,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
-from loja.models import Produto
+from loja.models import Produto, ProdutoDestaque
 from loja.repository import ProdutoRepository
 
 
@@ -49,25 +49,63 @@ class LojaService:
 
     @staticmethod
     def _copiar_produto(produto: Produto) -> Produto:
+        if isinstance(produto, ProdutoDestaque):
+            return ProdutoDestaque(
+                codigo=produto.codigo,
+                preco=produto.preco,
+                estoque=produto.estoque,
+                popularidade=produto.popularidade,
+            )
         return Produto(
             codigo=produto.codigo,
             preco=produto.preco,
             estoque=produto.estoque,
         )
 
-    def cadastrar_produto(self, codigo: Any, preco: Any) -> Produto:
+    def cadastrar_produto(
+        self, codigo: Any, preco: Any, destaque: Any = False
+    ) -> Produto:
         """Cadastra um novo produto com estoque inicial igual a zero."""
         codigo_valido = self._validar_inteiro(codigo, "codigo", minimo=0)
         preco_valido = self._validar_preco(preco)
+        if not isinstance(destaque, bool):
+            raise DadosInvalidosError("Campo 'destaque' deve ser um booleano.")
 
         with self._repository.lock:
             if self._repository.existe(codigo_valido):
                 raise ProdutoJaExisteError(
                     f"Já existe um produto cadastrado com o código {codigo_valido}."
                 )
-            produto = Produto(codigo=codigo_valido, preco=preco_valido, estoque=0)
+            if destaque:
+                produto: Produto = ProdutoDestaque(
+                    codigo=codigo_valido,
+                    preco=preco_valido,
+                    estoque=0,
+                    popularidade=10,
+                )
+            else:
+                produto = Produto(codigo=codigo_valido, preco=preco_valido, estoque=0)
             self._repository.salvar(produto)
             return self._copiar_produto(produto)
+
+    def cadastrar_produto_destaque(
+        self, codigo: Any, preco: Any
+    ) -> ProdutoDestaque:
+        """Cadastra um novo produto destaque com popularidade inicial igual a 10."""
+        produto = self.cadastrar_produto(codigo=codigo, preco=preco, destaque=True)
+        assert isinstance(produto, ProdutoDestaque)
+        return produto
+
+    def consultar_popularidade(self, codigo: Any) -> int:
+        """Retorna a pontuação de popularidade do produto destaque informado."""
+        codigo_valido = self._validar_inteiro(codigo, "codigo", minimo=0)
+        with self._repository.lock:
+            produto = self._obter_produto_existente(codigo_valido)
+            if not isinstance(produto, ProdutoDestaque):
+                raise DadosInvalidosError(
+                    f"Produto com código {codigo_valido} não é um produto destaque."
+                )
+            return produto.popularidade
 
     def consultar_estoque(self, codigo: Any) -> int:
         """Retorna a quantidade atual em estoque do produto informado."""
@@ -133,6 +171,11 @@ class LojaService:
                         f"Estoque insuficiente para o produto {codigo_item}."
                     )
 
+            for codigo_item, qtd_total in demanda_por_codigo.items():
+                produto = produtos[codigo_item]
+                if isinstance(produto, ProdutoDestaque):
+                    produto.popularidade += qtd_total // 10
+
             total_venda = Decimal("0")
             itens_resposta: list[dict[str, Any]] = []
 
@@ -141,14 +184,15 @@ class LojaService:
                 produto.estoque -= qtd_item
                 subtotal = Decimal(str(produto.preco)) * Decimal(qtd_item)
                 total_venda += subtotal
-                itens_resposta.append(
-                    {
-                        "codigo": codigo_item,
-                        "quantidade": qtd_item,
-                        "subtotal": float(subtotal),
-                        "estoque": produto.estoque,
-                    }
-                )
+                item_resposta: dict[str, Any] = {
+                    "codigo": codigo_item,
+                    "quantidade": qtd_item,
+                    "subtotal": float(subtotal),
+                    "estoque": produto.estoque,
+                }
+                if isinstance(produto, ProdutoDestaque):
+                    item_resposta["popularidade"] = produto.popularidade
+                itens_resposta.append(item_resposta)
 
             return {
                 "total": float(total_venda),
