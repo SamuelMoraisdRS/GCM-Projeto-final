@@ -1,6 +1,5 @@
 """Camada API REST (backend) responsável apenas por repassar requisições à camada de serviço."""
 
-from multiprocessing import Value
 import re
 from typing import Any
 
@@ -11,6 +10,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
+from loja.models import Produto, ProdutoDestaque
 from loja.service import LojaService
 
 
@@ -27,23 +27,22 @@ def _get_json_object() -> dict[str, Any]:
     return data
 
 
+def _serializar_produto(produto: Produto) -> dict[str, Any]:
+    dados: dict[str, Any] = {
+        "codigo": produto.codigo,
+        "preco": produto.preco,
+        "estoque": produto.estoque,
+    }
+    if isinstance(produto, ProdutoDestaque):
+        dados["destaque"] = True
+        dados["popularidade"] = produto.popularidade
+    return dados
+
+
 def create_app(service: LojaService | None = None) -> Flask:
     """Cria e configura a aplicação Flask conectada à camada de serviço."""
     app = Flask(__name__)
     loja_service = service if service is not None else LojaService()
-
-    @app.get("/loja/produto/<code>/estoque")
-    def get_product(code):
-        try:
-            parse_code = int(code)
-            response = loja_service.consultar_estoque(parse_code)
-            if response[0] != 200:
-                return jsonify({}, response[0])
-            else:
-                return jsonify({"codigo": parse_code, "estoque": response[1]})
-        except ValueError:
-            return jsonify({}), 400
-
 
     @app.errorhandler(DadosInvalidosError)
     def handle_bad_request(err: DadosInvalidosError):
@@ -65,23 +64,21 @@ def create_app(service: LojaService | None = None) -> Flask:
         produto = loja_service.cadastrar_produto(
             codigo=dados.get("codigo"),
             preco=dados.get("preco"),
+            destaque=dados.get("destaque", False),
         )
-        return (
-            jsonify(
-                {
-                    "codigo": produto.codigo,
-                    "preco": produto.preco,
-                    "estoque": produto.estoque,
-                }
-            ),
-            201,
-        )
+        return jsonify(_serializar_produto(produto)), 201
 
     @app.get("/loja/produto/<codigo>/estoque")
     def consultar_estoque(codigo: str):
         codigo_int = _parse_codigo_path(codigo)
         estoque = loja_service.consultar_estoque(codigo_int)
         return jsonify({"codigo": codigo_int, "estoque": estoque}), 200
+
+    @app.get("/loja/produto/<codigo>/popularidade")
+    def consultar_popularidade(codigo: str):
+        codigo_int = _parse_codigo_path(codigo)
+        popularidade = loja_service.consultar_popularidade(codigo_int)
+        return jsonify({"codigo": codigo_int, "popularidade": popularidade}), 200
 
     @app.put("/loja/produto/<codigo>/entrada")
     def entrada_estoque(codigo: str):
