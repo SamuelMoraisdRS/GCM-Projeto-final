@@ -5,6 +5,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
+from loja.models import ProdutoImportado
 from loja.repository import ProdutoRepository
 from loja.service import LojaService
 
@@ -27,6 +28,42 @@ def test_cadastrar_produto_rejeita_codigo_duplicado(service: LojaService) -> Non
 
     with pytest.raises(ProdutoJaExisteError):
         service.cadastrar_produto(123, 20.00)
+
+
+def test_cadastrar_produto_importado_mantem_atributos(service: LojaService) -> None:
+    produto = service.cadastrar_produto(123, 200.00, importado=True)
+
+    assert isinstance(produto, ProdutoImportado)
+    assert produto.codigo == 123
+    assert produto.preco == 200.00
+    assert produto.estoque == 0
+
+
+def test_reajuste_aplica_taxa_apenas_aos_importados(service: LojaService) -> None:
+    service.cadastrar_produto(1, 200.00, importado=True)
+    service.cadastrar_produto(2, 100.00, importado=False)
+
+    reajustados = service.reajustar_precos_importados(10.5)
+
+    assert reajustados == [{"codigo": 1, "preco": 221.00}]
+    assert service._repository.obter(1).preco == 221.00
+    assert service._repository.obter(2).preco == 100.00
+
+
+def test_reajuste_sem_importados_retorna_lista_vazia(service: LojaService) -> None:
+    service.cadastrar_produto(1, 200.00)
+
+    assert service.reajustar_precos_importados(10.5) == []
+
+
+@pytest.mark.parametrize("taxa", [None, "10.5", True, -1, float("inf")])
+def test_reajuste_rejeita_taxa_invalida(service: LojaService, taxa) -> None:
+    service.cadastrar_produto(1, 200.00, importado=True)
+
+    with pytest.raises(DadosInvalidosError):
+        service.reajustar_precos_importados(taxa)
+
+    assert service._repository.obter(1).preco == 200.00
 
 
 def test_consultar_estoque_retorna_quantidade(service: LojaService) -> None:

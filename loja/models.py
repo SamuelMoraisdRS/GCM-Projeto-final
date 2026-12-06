@@ -10,3 +10,8 @@ class Produto:
     codigo: int
     preco: float
     estoque: int = 0
+
+
+@dataclass
+class ProdutoImportado(Produto):
+    """Representa um produto importado, com os mesmos atributos do produto original."""

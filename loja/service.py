@@ -1,6 +1,6 @@
 """Camada de serviço (negócio) independente da API REST e do front-end."""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 import math
 from typing import Any
 
@@ -10,7 +10,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
-from loja.models import Produto
+from loja.models import Produto, ProdutoImportado
 from loja.repository import ProdutoRepository
 
 
@@ -48,26 +48,81 @@ class LojaService:
         return produto
 
     @staticmethod
+    def _validar_taxa(valor: Any) -> Decimal:
+        if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+            raise DadosInvalidosError("Campo 'taxa' deve ser um número decimal.")
+        taxa_float = float(valor)
+        if not math.isfinite(taxa_float):
+            raise DadosInvalidosError("Campo 'taxa' deve ser um número decimal finito.")
+        if taxa_float < 0:
+            raise DadosInvalidosError("Campo 'taxa' deve ser maior ou igual a 0.")
+        return Decimal(str(taxa_float))
+
+    @staticmethod
     def _copiar_produto(produto: Produto) -> Produto:
+        if isinstance(produto, ProdutoImportado):
+            return ProdutoImportado(
+                codigo=produto.codigo,
+                preco=produto.preco,
+                estoque=produto.estoque,
+            )
         return Produto(
             codigo=produto.codigo,
             preco=produto.preco,
             estoque=produto.estoque,
         )
 
-    def cadastrar_produto(self, codigo: Any, preco: Any) -> Produto:
+    def cadastrar_produto(
+        self, codigo: Any, preco: Any, importado: Any = False
+    ) -> Produto:
         """Cadastra um novo produto com estoque inicial igual a zero."""
         codigo_valido = self._validar_inteiro(codigo, "codigo", minimo=0)
         preco_valido = self._validar_preco(preco)
+        if not isinstance(importado, bool):
+            raise DadosInvalidosError("Campo 'importado' deve ser um booleano.")
 
         with self._repository.lock:
             if self._repository.existe(codigo_valido):
                 raise ProdutoJaExisteError(
                     f"Já existe um produto cadastrado com o código {codigo_valido}."
                 )
-            produto = Produto(codigo=codigo_valido, preco=preco_valido, estoque=0)
+            produto: Produto
+            if importado:
+                produto = ProdutoImportado(
+                    codigo=codigo_valido, preco=preco_valido, estoque=0
+                )
+            else:
+                produto = Produto(codigo=codigo_valido, preco=preco_valido, estoque=0)
             self._repository.salvar(produto)
             return self._copiar_produto(produto)
+
+    def reajustar_precos_importados(self, taxa: Any) -> list[dict[str, Any]]:
+        """Aplica a taxa percentual ao preço de todos os produtos importados."""
+        taxa_valida = self._validar_taxa(taxa)
+        fator = Decimal(1) + taxa_valida / Decimal(100)
+
+        with self._repository.lock:
+            novos_precos: list[tuple[Produto, Decimal]] = []
+            for produto in self._repository.listar():
+                if not isinstance(produto, ProdutoImportado):
+                    continue
+                novo_preco = (Decimal(str(produto.preco)) * fator).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                if novo_preco <= 0:
+                    raise DadosInvalidosError(
+                        "Reajuste resultaria em preço inválido para o produto "
+                        f"{produto.codigo}."
+                    )
+                novos_precos.append((produto, novo_preco))
+
+            reajustados: list[dict[str, Any]] = []
+            for produto, novo_preco in novos_precos:
+                produto.preco = float(novo_preco)
+                reajustados.append(
+                    {"codigo": produto.codigo, "preco": produto.preco}
+                )
+            return reajustados
 
     def consultar_estoque(self, codigo: Any) -> int:
         """Retorna a quantidade atual em estoque do produto informado."""

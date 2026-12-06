@@ -11,6 +11,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
+from loja.models import ProdutoImportado
 from loja.service import LojaService
 
 
@@ -65,23 +66,28 @@ def create_app(service: LojaService | None = None) -> Flask:
         produto = loja_service.cadastrar_produto(
             codigo=dados.get("codigo"),
             preco=dados.get("preco"),
+            importado=dados.get("importado", False),
         )
-        return (
-            jsonify(
-                {
-                    "codigo": produto.codigo,
-                    "preco": produto.preco,
-                    "estoque": produto.estoque,
-                }
-            ),
-            201,
-        )
+        resposta: dict[str, Any] = {
+            "codigo": produto.codigo,
+            "preco": produto.preco,
+            "estoque": produto.estoque,
+        }
+        if isinstance(produto, ProdutoImportado):
+            resposta["importado"] = True
+        return jsonify(resposta), 201
 
     @app.get("/loja/produto/<codigo>/estoque")
     def consultar_estoque(codigo: str):
         codigo_int = _parse_codigo_path(codigo)
         estoque = loja_service.consultar_estoque(codigo_int)
         return jsonify({"codigo": codigo_int, "estoque": estoque}), 200
+
+    @app.put("/loja/produto/reajuste")
+    def reajustar_precos_importados():
+        dados = _get_json_object()
+        produtos = loja_service.reajustar_precos_importados(dados.get("taxa"))
+        return jsonify(produtos), 200
 
     @app.put("/loja/produto/<codigo>/entrada")
     def entrada_estoque(codigo: str):
