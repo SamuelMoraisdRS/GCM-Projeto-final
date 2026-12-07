@@ -5,7 +5,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
-from loja.models import ProdutoImportado
+from loja.models import TipoProduto
 from loja.repository import ProdutoRepository
 from loja.service import LojaService
 
@@ -31,23 +31,26 @@ def test_cadastrar_produto_rejeita_codigo_duplicado(service: LojaService) -> Non
 
 
 def test_cadastrar_produto_importado_mantem_atributos(service: LojaService) -> None:
-    produto = service.cadastrar_produto(123, 200.00, importado=True)
+    produto = service.cadastrar_produto(123, 200.00, tipo=TipoProduto.IMPORTADO)
 
-    assert isinstance(produto, ProdutoImportado)
+    assert produto.tipo is TipoProduto.IMPORTADO
     assert produto.codigo == 123
     assert produto.preco == 200.00
     assert produto.estoque == 0
+    assert produto.popularidade == 0
 
 
 def test_reajuste_aplica_taxa_apenas_aos_importados(service: LojaService) -> None:
-    service.cadastrar_produto(1, 200.00, importado=True)
-    service.cadastrar_produto(2, 100.00, importado=False)
+    service.cadastrar_produto(1, 200.00, tipo=TipoProduto.IMPORTADO)
+    service.cadastrar_produto(2, 100.00)
+    service.cadastrar_produto(3, 50.00, tipo=TipoProduto.DESTAQUE)
 
     reajustados = service.reajustar_precos_importados(10.5)
 
     assert reajustados == [{"codigo": 1, "preco": 221.00}]
     assert service._repository.obter(1).preco == 221.00
     assert service._repository.obter(2).preco == 100.00
+    assert service._repository.obter(3).preco == 50.00
 
 
 def test_reajuste_sem_importados_retorna_lista_vazia(service: LojaService) -> None:
@@ -58,7 +61,7 @@ def test_reajuste_sem_importados_retorna_lista_vazia(service: LojaService) -> No
 
 @pytest.mark.parametrize("taxa", [None, "10.5", True, -1, float("inf")])
 def test_reajuste_rejeita_taxa_invalida(service: LojaService, taxa) -> None:
-    service.cadastrar_produto(1, 200.00, importado=True)
+    service.cadastrar_produto(1, 200.00, tipo=TipoProduto.IMPORTADO)
 
     with pytest.raises(DadosInvalidosError):
         service.reajustar_precos_importados(taxa)
@@ -169,3 +172,114 @@ def test_venda_com_produto_inexistente(
 
     assert service.consultar_estoque(123) == 10
     assert service.consultar_estoque(456) == 10
+
+
+def test_cadastrar_produto_sem_tipo_e_normal(service: LojaService) -> None:
+    produto = service.cadastrar_produto(1, 10.00)
+
+    assert produto.tipo is TipoProduto.NORMAL
+    assert produto.popularidade == 0
+
+
+def test_cadastrar_produto_destaque_inicia_popularidade_em_10(
+    service: LojaService,
+) -> None:
+    produto = service.cadastrar_produto(1, 10.00, tipo=TipoProduto.DESTAQUE)
+
+    assert produto.tipo is TipoProduto.DESTAQUE
+    assert produto.popularidade == service.POPULARIDADE_INICIAL == 10
+
+
+@pytest.mark.parametrize("tipo", ["PROMOCAO", "", 123, 1.5, True, [], {}])
+def test_cadastrar_produto_rejeita_tipo_invalido(service: LojaService, tipo) -> None:
+    with pytest.raises(DadosInvalidosError):
+        service.cadastrar_produto(1, 10.00, tipo=tipo)
+
+    with pytest.raises(ProdutoNaoEncontradoError):
+        service.consultar_estoque(1)
+
+
+@pytest.mark.parametrize("tipo", ["normal", "Destaque", " importado "])
+def test_cadastrar_produto_aceita_tipo_texto_sem_diferir_maiusculas(
+    service: LojaService,
+    tipo,
+) -> None:
+    produto = service.cadastrar_produto(1, 10.00, tipo=tipo)
+
+    assert produto.tipo is TipoProduto(tipo.strip().upper())
+
+
+def test_venda_pontua_popularidade_do_produto_destaque(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(1, 10.00, tipo=TipoProduto.DESTAQUE)
+    service.entrada_estoque(1, 25)
+
+    venda = service.realizar_venda([{"codigo": 1, "quantidade": 25}])
+
+    assert venda["itens"][0]["popularidade"] == 12
+    assert service.consultar_popularidade(1) == 12
+
+
+def test_venda_com_menos_de_dez_unidades_nao_pontua(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(1, 10.00, tipo=TipoProduto.DESTAQUE)
+    service.entrada_estoque(1, 9)
+
+    venda = service.realizar_venda([{"codigo": 1, "quantidade": 9}])
+
+    assert venda["itens"][0]["popularidade"] == 10
+    assert service.consultar_popularidade(1) == 10
+
+
+def test_venda_pontua_pela_demanda_total_do_produto(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(1, 10.00, tipo=TipoProduto.DESTAQUE)
+    service.entrada_estoque(1, 12)
+
+    service.realizar_venda(
+        [
+            {"codigo": 1, "quantidade": 6},
+            {"codigo": 1, "quantidade": 6},
+        ]
+    )
+
+    assert service.consultar_popularidade(1) == 11
+
+
+def test_venda_de_produto_normal_nao_gera_popularidade(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(1, 10.00)
+    service.cadastrar_produto(2, 10.00, tipo=TipoProduto.DESTAQUE)
+    service.entrada_estoque(1, 20)
+    service.entrada_estoque(2, 20)
+
+    venda = service.realizar_venda(
+        [
+            {"codigo": 1, "quantidade": 20},
+            {"codigo": 2, "quantidade": 10},
+        ]
+    )
+
+    assert "popularidade" not in venda["itens"][0]
+    assert venda["itens"][1]["popularidade"] == 11
+    assert service._repository.obter(1).popularidade == 0
+
+
+def test_consultar_popularidade_exige_produto_destaque(
+    service: LojaService,
+) -> None:
+    service.cadastrar_produto(1, 10.00, tipo=TipoProduto.IMPORTADO)
+
+    with pytest.raises(DadosInvalidosError):
+        service.consultar_popularidade(1)
+
+
+def test_consultar_popularidade_rejeita_produto_inexistente(
+    service: LojaService,
+) -> None:
+    with pytest.raises(ProdutoNaoEncontradoError):
+        service.consultar_popularidade(999)

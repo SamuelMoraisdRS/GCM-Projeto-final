@@ -7,7 +7,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
-from loja.models import Produto, ProdutoImportado
+from loja.models import Produto, TipoProduto
 from loja.repository import ProdutoRepository
 from loja.service import LojaService
 
@@ -17,8 +17,8 @@ __all__ = [
     "LojaError",
     "LojaService",
     "Produto",
-    "ProdutoImportado",
     "ProdutoJaExisteError",
     "ProdutoNaoEncontradoError",
     "ProdutoRepository",
+    "TipoProduto",
 ]

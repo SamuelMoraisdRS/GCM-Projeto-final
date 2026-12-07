@@ -10,12 +10,15 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
-from loja.models import Produto, ProdutoImportado
+from loja.models import Produto, TipoProduto
 from loja.repository import ProdutoRepository
 
 
 class LojaService:
     """Implementa todas as regras de negócio de produtos, estoque e vendas."""
+
+    POPULARIDADE_INICIAL = 10
+    UNIDADES_POR_PONTO = 10
 
     def __init__(self, repository: ProdutoRepository | None = None) -> None:
         self._repository = repository if repository is not None else ProdutoRepository()
@@ -39,6 +42,21 @@ class LojaService:
             raise DadosInvalidosError("Campo 'preco' deve ser um número positivo.")
         return preco_float
 
+    @staticmethod
+    def _validar_tipo(valor: Any) -> TipoProduto:
+        if valor is None:
+            return TipoProduto.NORMAL
+        if isinstance(valor, TipoProduto):
+            return valor
+        if isinstance(valor, str):
+            try:
+                return TipoProduto(valor.strip().upper())
+            except ValueError:
+                pass
+        raise DadosInvalidosError(
+            "Campo 'tipo' deve ser um dos valores: NORMAL, DESTAQUE ou IMPORTADO."
+        )
+
     def _obter_produto_existente(self, codigo: int) -> Produto:
         produto = self._repository.obter(codigo)
         if produto is None:
@@ -60,41 +78,57 @@ class LojaService:
 
     @staticmethod
     def _copiar_produto(produto: Produto) -> Produto:
-        if isinstance(produto, ProdutoImportado):
-            return ProdutoImportado(
-                codigo=produto.codigo,
-                preco=produto.preco,
-                estoque=produto.estoque,
-            )
         return Produto(
             codigo=produto.codigo,
             preco=produto.preco,
             estoque=produto.estoque,
+            tipo=produto.tipo,
+            popularidade=produto.popularidade,
         )
 
     def cadastrar_produto(
-        self, codigo: Any, preco: Any, importado: Any = False
+        self, codigo: Any, preco: Any, tipo: Any = TipoProduto.NORMAL
     ) -> Produto:
-        """Cadastra um novo produto com estoque inicial igual a zero."""
+        """Cadastra um novo produto com estoque inicial igual a zero.
+
+        O campo ``tipo`` aceita NORMAL, DESTAQUE ou IMPORTADO e vale NORMAL
+        quando não é informado. Apenas produtos DESTAQUE recebem pontuação de
+        popularidade.
+        """
         codigo_valido = self._validar_inteiro(codigo, "codigo", minimo=0)
         preco_valido = self._validar_preco(preco)
-        if not isinstance(importado, bool):
-            raise DadosInvalidosError("Campo 'importado' deve ser um booleano.")
+        tipo_valido = self._validar_tipo(tipo)
 
         with self._repository.lock:
             if self._repository.existe(codigo_valido):
                 raise ProdutoJaExisteError(
                     f"Já existe um produto cadastrado com o código {codigo_valido}."
                 )
-            produto: Produto
-            if importado:
-                produto = ProdutoImportado(
-                    codigo=codigo_valido, preco=preco_valido, estoque=0
-                )
-            else:
-                produto = Produto(codigo=codigo_valido, preco=preco_valido, estoque=0)
+            popularidade = (
+                self.POPULARIDADE_INICIAL
+                if tipo_valido is TipoProduto.DESTAQUE
+                else 0
+            )
+            produto = Produto(
+                codigo=codigo_valido,
+                preco=preco_valido,
+                estoque=0,
+                tipo=tipo_valido,
+                popularidade=popularidade,
+            )
             self._repository.salvar(produto)
             return self._copiar_produto(produto)
+
+    def consultar_popularidade(self, codigo: Any) -> int:
+        """Retorna a pontuação de popularidade do produto destaque informado."""
+        codigo_valido = self._validar_inteiro(codigo, "codigo", minimo=0)
+        with self._repository.lock:
+            produto = self._obter_produto_existente(codigo_valido)
+            if produto.tipo is not TipoProduto.DESTAQUE:
+                raise DadosInvalidosError(
+                    f"Produto com código {codigo_valido} não é um produto destaque."
+                )
+            return produto.popularidade
 
     def reajustar_precos_importados(self, taxa: Any) -> list[dict[str, Any]]:
         """Aplica a taxa percentual ao preço de todos os produtos importados."""
@@ -104,7 +138,7 @@ class LojaService:
         with self._repository.lock:
             novos_precos: list[tuple[Produto, Decimal]] = []
             for produto in self._repository.listar():
-                if not isinstance(produto, ProdutoImportado):
+                if produto.tipo is not TipoProduto.IMPORTADO:
                     continue
                 novo_preco = (Decimal(str(produto.preco)) * fator).quantize(
                     Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -188,6 +222,11 @@ class LojaService:
                         f"Estoque insuficiente para o produto {codigo_item}."
                     )
 
+            for codigo_item, qtd_total in demanda_por_codigo.items():
+                produto = produtos[codigo_item]
+                if produto.tipo is TipoProduto.DESTAQUE:
+                    produto.popularidade += qtd_total // self.UNIDADES_POR_PONTO
+
             total_venda = Decimal("0")
             itens_resposta: list[dict[str, Any]] = []
 
@@ -196,14 +235,15 @@ class LojaService:
                 produto.estoque -= qtd_item
                 subtotal = Decimal(str(produto.preco)) * Decimal(qtd_item)
                 total_venda += subtotal
-                itens_resposta.append(
-                    {
-                        "codigo": codigo_item,
-                        "quantidade": qtd_item,
-                        "subtotal": float(subtotal),
-                        "estoque": produto.estoque,
-                    }
-                )
+                item_resposta: dict[str, Any] = {
+                    "codigo": codigo_item,
+                    "quantidade": qtd_item,
+                    "subtotal": float(subtotal),
+                    "estoque": produto.estoque,
+                }
+                if produto.tipo is TipoProduto.DESTAQUE:
+                    item_resposta["popularidade"] = produto.popularidade
+                itens_resposta.append(item_resposta)
 
             return {
                 "total": float(total_venda),
