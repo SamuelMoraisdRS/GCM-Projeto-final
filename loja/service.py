@@ -35,9 +35,9 @@ class LojaService:
         if isinstance(valor, bool) or not isinstance(valor, (int, float)):
             raise DadosInvalidosError("Campo 'preco' deve ser um número decimal.")
         preco_float = float(valor)
-        if not math.isfinite(preco_float) or preco_float <= 0:
-            raise DadosInvalidosError("Campo 'preco' deve ser um número positivo.")
-        return preco_float
+        if not math.isfinite(preco_float) or preco_float < 0:
+            raise DadosInvalidosError("Campo 'preco' não pode ser negativo.")
+        return 0.0 if preco_float == 0 else preco_float
 
     def _obter_produto_existente(self, codigo: int) -> Produto:
         produto = self._repository.obter(codigo)
