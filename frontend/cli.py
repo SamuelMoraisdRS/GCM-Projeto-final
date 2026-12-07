@@ -34,10 +34,10 @@ def _cadastrar_produto(base_url: str) -> None:
     codigo = _parse_input_number(input("Código do produto: "))
     preco = _parse_input_number(input("Preço do produto: "), is_float=True)
     destaque_raw = input("Produto destaque? (s/N): ").strip().lower()
-    destaque = destaque_raw in {"s", "sim"}
+    tipo = "DESTAQUE" if destaque_raw in {"s", "sim"} else "NORMAL"
     resp = requests.post(
         f"{base_url}/loja/produto",
-        json={"codigo": codigo, "preco": preco, "destaque": destaque},
+        json={"codigo": codigo, "preco": preco, "tipo": tipo},
         timeout=5,
     )
     _exibir_resposta(resp)
