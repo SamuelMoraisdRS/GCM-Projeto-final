@@ -10,7 +10,7 @@ from loja.exceptions import (
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
-from loja.models import Produto, ProdutoDestaque
+from loja.models import Produto, TipoProduto
 from loja.service import LojaService
 
 
@@ -32,9 +32,9 @@ def _serializar_produto(produto: Produto) -> dict[str, Any]:
         "codigo": produto.codigo,
         "preco": produto.preco,
         "estoque": produto.estoque,
+        "tipo": produto.tipo.value,
     }
-    if isinstance(produto, ProdutoDestaque):
-        dados["destaque"] = True
+    if produto.tipo is TipoProduto.DESTAQUE:
         dados["popularidade"] = produto.popularidade
     return dados
 
@@ -55,8 +55,6 @@ def create_app(service: LojaService | None = None) -> Flask:
     @app.errorhandler(ProdutoJaExisteError)
     def handle_conflict(err: ProdutoJaExisteError):
         return jsonify({"erro": str(err)}), 409
-    
-
 
     @app.post("/loja/produto")
     def cadastrar_produto():
@@ -64,7 +62,7 @@ def create_app(service: LojaService | None = None) -> Flask:
         produto = loja_service.cadastrar_produto(
             codigo=dados.get("codigo"),
             preco=dados.get("preco"),
-            destaque=dados.get("destaque", False),
+            tipo=dados.get("tipo", TipoProduto.NORMAL),
         )
         return jsonify(_serializar_produto(produto)), 201
 
@@ -106,5 +104,10 @@ def create_app(service: LojaService | None = None) -> Flask:
         resultado = loja_service.realizar_venda(dados.get("itens"))
         return jsonify(resultado), 201
 
-    return app
+    @app.put("/loja/produto/reajuste")
+    def reajustar_precos():
+        dados = _get_json_object()
+        reajustados = loja_service.reajustar_precos_importados(dados.get("taxa"))
+        return jsonify(reajustados), 200
 
+    return app
