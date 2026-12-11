@@ -1,0 +1,52 @@
+name: Marcação da Release
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  marcar-release:
+    name: Criar Tag de Release
+    if: >-
+      github.event.pull_request.merged == true &&
+      (startsWith(github.event.pull_request.head.ref, 'release/') ||
+       startsWith(github.event.pull_request.head.ref, 'hotfix/'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do commit de merge na main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - name: Calcular e publicar tag de release
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          LATEST_TAG=$(git tag --list 'rel-*' | awk '/^rel-[0-9]+\.[0-9]+\.[0-9]+$/ { print }' | sort -V | tail -n 1)
+
+          if [[ -z "$LATEST_TAG" ]]; then
+            NEW_TAG="rel-1.0.0"
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#rel-}"
+
+            if [[ "$HEAD_REF" == release/* ]]; then
+              NEW_TAG="rel-$MAJOR.$((MINOR + 1)).0"
+            else
+              NEW_TAG="rel-$MAJOR.$MINOR.$((PATCH + 1))"
+            fi
+          fi
+
+          echo "Branch de origem: ${HEAD_REF}"
+          echo "Commit de merge na main: ${MERGE_SHA}"
+          echo "Publicando tag: ${NEW_TAG}"
+
+          git tag "${NEW_TAG}" "${MERGE_SHA}"
+          git push origin "refs/tags/${NEW_TAG}"
