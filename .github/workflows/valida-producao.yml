@@ -1,0 +1,69 @@
+name: Validação de Produção
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validar-producao:
+    name: Validar Produção
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validar branch de origem (release/* ou hotfix/*)
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [[ ! "${HEAD_REF}" =~ ^(release|hotfix)/.+ ]]; then
+            echo "::error::PR para main rejeitado: a branch de origem '${HEAD_REF}' deve ser do tipo release/* ou hotfix/*."
+            exit 1
+          fi
+          echo "Branch de origem válida para produção: ${HEAD_REF}"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências
+        run: python -m pip install -r requirements.txt
+
+      - name: Compilar
+        run: python -m compileall -q .
+
+      - name: Executar testes unitários
+        run: python -m pytest -q
+
+      - name: Construir imagem Docker
+        run: docker build -t gcm-loja-api:pr .
+
+      - name: Iniciar container da aplicação
+        run: |
+          docker run -d --name loja-api-test -p 5000:5000 gcm-loja-api:pr
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null http://127.0.0.1:5000/loja/produto/0/estoque; then
+              echo "API pronta na porta 5000."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Container da API não respondeu a tempo."
+          docker logs loja-api-test || true
+          exit 1
+
+      - name: Executar testes da API REST contra o container
+        env:
+          API_BASE_URL: http://127.0.0.1:5000
+        run: python -m pytest -v tests/api_container_suite.py
+
+      - name: Consultar logs do container
+        if: always()
+        run: |
+          docker logs loja-api-test || true
