@@ -230,6 +230,7 @@ class LojaService:
 
             for codigo_item, qtd_total in demanda_por_codigo.items():
                 produto = produtos[codigo_item]
+                produto.estoque -= qtd_total
                 if produto.tipo is TipoProduto.DESTAQUE:
                     produto.popularidade += qtd_total // self.UNIDADES_POR_PONTO
 
@@ -238,7 +239,6 @@ class LojaService:
 
             for codigo_item, qtd_item in itens_validados:
                 produto = produtos[codigo_item]
-                produto.estoque -= qtd_item
                 subtotal = Decimal(str(produto.preco)) * Decimal(qtd_item)
                 total_venda += subtotal
                 item_resposta: dict[str, Any] = {

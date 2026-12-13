@@ -146,3 +146,55 @@ def test_endpoint_realizar_venda() -> None:
         {"codigo": 1005, "quantidade": 2, "subtotal": 20.0, "estoque": 8},
         {"codigo": 1006, "quantidade": 4, "subtotal": 10.0, "estoque": 6},
     ]
+
+def test_endpoint_venda_itens_repetidos_estoque_insuficiente_retorna_409() -> None:
+    resp_p1 = requests.post(
+        f"{API_BASE_URL}/loja/produto",
+        json={"codigo": 1007, "preco": 10.00},
+        timeout=TIMEOUT,
+    )
+    resp_p2 = requests.post(
+        f"{API_BASE_URL}/loja/produto",
+        json={"codigo": 1008, "preco": 20.00},
+        timeout=TIMEOUT,
+    )
+    assert resp_p1.status_code == 201
+    assert resp_p2.status_code == 201
+
+    requests.put(
+        f"{API_BASE_URL}/loja/produto/1007/entrada",
+        json={"quantidade": 8},
+        timeout=TIMEOUT,
+    ).raise_for_status()
+    requests.put(
+        f"{API_BASE_URL}/loja/produto/1008/entrada",
+        json={"quantidade": 10},
+        timeout=TIMEOUT,
+    ).raise_for_status()
+
+    venda = requests.post(
+        f"{API_BASE_URL}/loja/venda",
+        json={
+            "itens": [
+                {"codigo": 1007, "quantidade": 5},
+                {"codigo": 1008, "quantidade": 2},
+                {"codigo": 1007, "quantidade": 5},
+            ]
+        },
+        timeout=TIMEOUT,
+    )
+    assert venda.status_code == 409
+    assert venda.json() == {"erro": "Estoque insuficiente para o produto 1007"}
+
+    est_1007 = requests.get(
+        f"{API_BASE_URL}/loja/produto/1007/estoque",
+        timeout=TIMEOUT,
+    )
+    est_1008 = requests.get(
+        f"{API_BASE_URL}/loja/produto/1008/estoque",
+        timeout=TIMEOUT,
+    )
+    assert est_1007.status_code == 200
+    assert est_1007.json() == {"codigo": 1007, "estoque": 8}
+    assert est_1008.status_code == 200
+    assert est_1008.json() == {"codigo": 1008, "estoque": 10}
