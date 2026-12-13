@@ -79,7 +79,7 @@ def test_api_cadastrar_produto_preco_zero_retorna_201(client) -> None:
     resp = http_client.post("/loja/produto", json={"codigo": 123, "preco": 0})
 
     assert resp.status_code == 201
-    assert resp.get_json() == {"codigo": 123, "preco": 0.0, "estoque": 0}
+    assert resp.get_json() == {"codigo": 123, "preco": 0.0, "estoque": 0, "tipo": "NORMAL"}
 
 
 @pytest.mark.parametrize("preco", [-0.01, -1, -10.5, True, "10", None])
