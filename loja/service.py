@@ -133,12 +133,14 @@ class LojaService:
                         f"Estoque insuficiente para o produto {codigo_item}"
                     )
 
+            for codigo_item, qtd_total in demanda_por_codigo.items():
+                produtos[codigo_item].estoque -= qtd_total
+
             total_venda = Decimal("0")
             itens_resposta: list[dict[str, Any]] = []
 
             for codigo_item, qtd_item in itens_validados:
                 produto = produtos[codigo_item]
-                produto.estoque -= qtd_item
                 subtotal = Decimal(str(produto.preco)) * Decimal(qtd_item)
                 total_venda += subtotal
                 itens_resposta.append(
