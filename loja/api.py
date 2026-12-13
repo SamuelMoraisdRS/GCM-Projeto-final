@@ -61,10 +61,12 @@ def create_app(service: LojaService | None = None) -> Flask:
     @app.post("/loja/produto")
     def cadastrar_produto():
         dados = _get_json_object()
+        estoque_req = dados.get("estoque", 0)
         produto = loja_service.cadastrar_produto(
             codigo=dados.get("codigo"),
             preco=dados.get("preco"),
             tipo=dados.get("tipo", TipoProduto.NORMAL),
+            estoque=estoque_req
         )
         return jsonify(_serializar_produto(produto)), 201
 

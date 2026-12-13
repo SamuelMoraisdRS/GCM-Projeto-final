@@ -57,6 +57,14 @@ class LojaService:
             "Campo 'tipo' deve ser um dos valores: NORMAL, DESTAQUE ou IMPORTADO."
         )
 
+    @staticmethod
+    def _validar_estoque(estoque: Any) -> int:
+        if isinstance(estoque, bool) or not isinstance(estoque, int):
+            raise DadosInvalidosError("Campo 'estoque' deve ser um número inteiro.")
+        if not math.isfinite(estoque) or estoque < 0:
+            raise DadosInvalidosError("Campo 'estoque' não pode ser negativo.")
+        return estoque
+
     def _obter_produto_existente(self, codigo: int) -> Produto:
         produto = self._repository.obter(codigo)
         if produto is None:
@@ -87,7 +95,7 @@ class LojaService:
         )
 
     def cadastrar_produto(
-        self, codigo: Any, preco: Any, tipo: Any = TipoProduto.NORMAL
+        self, codigo: Any, preco: Any, tipo: Any = TipoProduto.NORMAL, estoque: Any = 0
     ) -> Produto:
         """Cadastra um novo produto com estoque inicial igual a zero.
 
@@ -98,6 +106,7 @@ class LojaService:
         codigo_valido = self._validar_inteiro(codigo, "codigo", minimo=0)
         preco_valido = self._validar_preco(preco)
         tipo_valido = self._validar_tipo(tipo)
+        estoque_valido = self._validar_estoque(estoque)
 
         with self._repository.lock:
             if self._repository.existe(codigo_valido):
