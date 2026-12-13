@@ -27,6 +27,11 @@ class ProdutoRepository:
         with self._lock:
             return self._produtos.get(codigo)
 
+    def listar(self) -> list[Produto]:
+        """Retorna todos os produtos cadastrados em ordem de código."""
+        with self._lock:
+            return [self._produtos[codigo] for codigo in sorted(self._produtos)]
+
     def salvar(self, produto: Produto) -> None:
         """Persiste ou atualiza um produto no repositório."""
         with self._lock:
