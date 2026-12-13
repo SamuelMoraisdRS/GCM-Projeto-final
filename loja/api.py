@@ -7,6 +7,7 @@ from flask import Flask, jsonify, request
 
 from loja.exceptions import (
     DadosInvalidosError,
+    EstoqueInsuficienteError,
     ProdutoJaExisteError,
     ProdutoNaoEncontradoError,
 )
@@ -53,7 +54,8 @@ def create_app(service: LojaService | None = None) -> Flask:
         return jsonify({"erro": str(err)}), 404
 
     @app.errorhandler(ProdutoJaExisteError)
-    def handle_conflict(err: ProdutoJaExisteError):
+    @app.errorhandler(EstoqueInsuficienteError)
+    def handle_conflict(err: ProdutoJaExisteError | EstoqueInsuficienteError):
         return jsonify({"erro": str(err)}), 409
 
     @app.post("/loja/produto")
