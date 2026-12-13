@@ -97,6 +97,21 @@ def test_api_cadastrar_produto_preco_invalido_retorna_400_e_nao_cadastra(
         service.consultar_estoque(123)
 
 
+@pytest.mark.parametrize("estoque", [-0.01, -1, -10.5, True, "10", None])
+def test_api_cadastrar_produto_estoque_invalido_retorna_400_e_nao_cadastra(
+    client,
+    estoque,
+) -> None:
+    http_client, service = client
+
+    resp = http_client.post("/loja/produto", json={"codigo": 123, "preco": 12.0, "estoque":estoque})
+
+    assert resp.status_code == 400
+    assert "erro" in resp.get_json()
+    with pytest.raises(ProdutoNaoEncontradoError):
+        service.consultar_estoque(123)
+
+
 @pytest.mark.parametrize("quantidade", [0, -1, -5, 1.5, True, "10", None])
 def test_api_entrada_quantidade_invalida_retorna_400_e_nao_altera_estoque(
     client,

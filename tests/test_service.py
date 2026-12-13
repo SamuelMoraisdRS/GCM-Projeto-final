@@ -46,6 +46,20 @@ def test_cadastrar_produto_rejeita_preco_invalido(
     with pytest.raises(ProdutoNaoEncontradoError):
         service.consultar_estoque(123)
 
+@pytest.mark.parametrize(
+    "estoque",
+    [-0.01, -1, -10.5, True, "10", None, float("nan"), float("inf")],
+)
+def test_cadastrar_produto_rejeita_estoque_invalido(
+    service: LojaService,
+    estoque,
+) -> None:
+    with pytest.raises(DadosInvalidosError):
+        service.cadastrar_produto(123, estoque)
+
+    with pytest.raises(ProdutoNaoEncontradoError):
+        service.consultar_estoque(123)
+
 
 def test_cadastrar_produto_rejeita_codigo_duplicado(service: LojaService) -> None:
     service.cadastrar_produto(123, 12.50)
